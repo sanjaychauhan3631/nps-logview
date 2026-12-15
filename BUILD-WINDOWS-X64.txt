@@ -1,0 +1,30 @@
+# Windows x64 build guide
+
+## What this source modification changes
+- Removes the fixed 4,096-record parser limit.
+- Makes the GUI visible-record index dynamically allocated.
+- Removes the old 8 MB physical-line ceiling.
+- Preserves complete raw record text rather than truncating at 8,192 characters.
+
+**Remaining upstream schema limits:** the current source still stores at most 64 fields per record, 64 characters per field name, and 512 characters per field value. Those require a separate, larger refactor; this build does not claim those limits are removed.
+
+## Build on Windows 10/11 x64
+1. Install MSYS2 from https://www.msys2.org/ using the default `C:\msys64` location.
+2. Open PowerShell as a normal user.
+3. Extract this source ZIP to a writable folder, e.g. `C:\Tools\nps-logview-x64-unlimited`.
+4. In PowerShell, run:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\BUILD-WINDOWS-X64.ps1
+   ```
+5. The script installs the x64 MinGW GCC, Windows resource compiler and Make packages if missing, then builds the original GUI.
+6. The output executable is `nps-logview.exe` in the source folder.
+
+## Validation
+- Open the generated EXE.
+- Load a sanitized log with more than 4,096 valid records.
+- Check the status bar total and export to CSV.
+- Compare the exported record count with the parsed record count.
+- Test a large log on a machine with sufficient RAM.
+
+This is an un-signed personal build of the upstream project. Windows SmartScreen may warn when it is first run.

@@ -1,0 +1,16 @@
+BUILD THE WINDOWS EXE WITHOUT INSTALLING A COMPILER
+
+1. Create a free GitHub account if you do not already have one.
+2. Create a new repository, for example: nps-logview-custom.
+3. Upload the CONTENTS of this folder to the repository (not the outer folder).
+   Make sure the .github/workflows/build-windows-x64.yml file is included.
+4. Open the repository's Actions tab.
+5. Select "Build Windows x64 NPS Log Viewer" on the left.
+6. Click "Run workflow", then click the green "Run workflow" button.
+7. Wait for the workflow to finish successfully.
+8. Open the completed workflow run. At the bottom, download the artifact
+   named "nps-logview-windows-x64". It is a ZIP containing nps-logview.exe.
+
+The workflow builds the Windows x64 GUI using the MinGW-w64 compiler on a
+GitHub-hosted Linux runner. No compiler or MSYS2 installation is needed on
+your Windows PC.
