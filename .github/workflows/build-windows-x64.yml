@@ -1,0 +1,36 @@
+
+name: Build Windows x64 NPS Log Viewer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-windows-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+
+      - name: Build Windows x64 application
+        run: |
+          x86_64-w64-mingw32-windres -O coff -i src/nps-logview.rc -o src/nps-logview.res
+          x86_64-w64-mingw32-gcc -Wall -Wextra -O2 -mwindows \
+            -o nps-logview.exe \
+            src/radius_dict.c src/parser.c src/config.c src/nps_gui.c \
+            src/nps-logview.res \
+            -lcomctl32 -lcomdlg32 -lshell32
+          file nps-logview.exe
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: nps-logview-windows-x64
+          path: nps-logview.exe
+          if-no-files-found: error
