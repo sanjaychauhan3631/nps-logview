@@ -822,33 +822,13 @@ static void ApplyFilter(void)
 
 static void PopulateList(void)
 {
-    LVITEM lvi = {0};
-    char buf[512];
-
+    /* Owner-data (virtual) ListView: keep row data in g_logfile and ask for
+       cell text only when Windows paints a visible row. This avoids sending
+       one ListView_InsertItem/ListView_SetItem message per cell. */
     BuildVisibleRecords();
-    ListView_DeleteAllItems(hWndList);
-
-    for (int row = 0; row < g_visible_count; row++) {
-        int rec_idx = RowToRecord(row);
-        NpsLogRecord* rec = &g_logfile.records[rec_idx];
-
-        lvi.mask = LVIF_TEXT;
-        lvi.iItem = row;
-        lvi.iSubItem = 0;
-
-        RecordDisplayValue(rec, col_defs[0].name, col_defs[0].decode, buf, sizeof(buf));
-        lvi.pszText = buf;
-        ListView_InsertItem(hWndList, &lvi);
-
-        /* Remaining columns */
-        for (int col = 1; col < num_col_defs; col++) {
-            lvi.iSubItem = col;
-            RecordDisplayValue(rec, col_defs[col].name, col_defs[col].decode, buf, sizeof(buf));
-            lvi.pszText = buf;
-            ListView_SetItem(hWndList, &lvi);
-        }
-    }
-
+    ListView_SetItemCountEx(hWndList, g_visible_count,
+                            LVSICF_NOINVALIDATEALL | LVSICF_NOSCROLL);
+    InvalidateRect(hWndList, NULL, TRUE);
     UpdateStatusBar();
 }
 
@@ -1762,7 +1742,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 DEFAULT_QUALITY, FIXED_PITCH | FF_MODERN, "Consolas");
 
             hWndList = CreateWindowExA(WS_EX_CLIENTEDGE, WC_LISTVIEW, "",
-                WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SHOWSELALWAYS |
+                WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS |
                 LVS_SINGLESEL | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | WS_CLIPSIBLINGS,
                 0, 0, 0, 0,
                 hwnd, (HMENU)IDC_LISTVIEW, ((LPCREATESTRUCT)lParam)->hInstance, NULL);
@@ -1929,7 +1909,22 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 return 0;
             }
             if (pnmh->idFrom == IDC_LISTVIEW) {
-                if (pnmh->code == LVN_ITEMCHANGED) {
+                if (pnmh->code == LVN_GETDISPINFOA) {
+                    NMLVDISPINFOA* info = (NMLVDISPINFOA*)lParam;
+                    if ((info->item.mask & LVIF_TEXT) &&
+                        info->item.iItem >= 0 && info->item.iItem < g_visible_count &&
+                        info->item.iSubItem >= 0 && info->item.iSubItem < num_col_defs) {
+                        static char cell_text[1024];
+                        int rec_idx = RowToRecord(info->item.iItem);
+                        if (rec_idx >= 0 && rec_idx < g_logfile.count) {
+                            RecordDisplayValue(&g_logfile.records[rec_idx],
+                                col_defs[info->item.iSubItem].name,
+                                col_defs[info->item.iSubItem].decode,
+                                cell_text, sizeof(cell_text));
+                            info->item.pszText = cell_text;
+                        }
+                    }
+                } else if (pnmh->code == LVN_ITEMCHANGED) {
                     LPNMLISTVIEW pnmv = (LPNMLISTVIEW)lParam;
                     if (pnmv->uNewState & LVIS_SELECTED) {
                         OnListSelect(pnmv->iItem);
