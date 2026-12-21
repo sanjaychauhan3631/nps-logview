@@ -1,0 +1,77 @@
+name: Publish Latest Windows x64 NPS Log Viewer
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+
+      - name: Build Windows x64 application
+        run: |
+          x86_64-w64-mingw32-windres -O coff -i src/nps-logview.rc -o src/nps-logview.res
+          x86_64-w64-mingw32-gcc -Wall -Wextra -O2 -mwindows \
+            -o nps-logview.exe \
+            src/radius_dict.c src/parser.c src/config.c src/nps_gui.c \
+            src/nps-logview.res \
+            -lcomctl32 -lcomdlg32 -lshell32
+          file nps-logview.exe
+
+      - name: Prepare portable download
+        run: |
+          mkdir -p release
+          cp nps-logview.exe LICENSE release/
+          cat > release/README.txt <<'TXT'
+          NPS Log Viewer for Windows x64
+
+          Run nps-logview.exe on 64-bit Windows. This is a portable build; no installer is required.
+
+          Latest changes in this repository:
+          - The Windows GUI loads the newest 5,000 log records first.
+          - Use "Load Previous 5,000" to add older records in batches.
+          - Search, filters and exports apply to records currently loaded in the viewer.
+          - Parser record storage grows dynamically rather than using the former fixed record-count cap.
+
+          Original project: https://github.com/eenest/nps-logview
+          Special thanks to Eugene Nesterenko for creating the original NPS Log Viewer project.
+          This repository contains subsequent modifications and additions.
+
+          License: GNU General Public License, version 3 or later. See LICENSE.
+          TXT
+          cd release
+          zip -9 ../nps-logview-windows-x64.zip nps-logview.exe LICENSE README.txt
+
+      - name: Publish or update the rolling latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: NPS Log Viewer Latest
+          target_commitish: main
+          body: |
+            Rolling download for the latest Windows x64 build from the main branch.
+
+            Latest changes in this repository:
+            - Windows GUI loads the newest 5,000 log records first, with **Load Previous 5,000** for older records.
+            - Search, filters and exports apply to records currently loaded in the viewer.
+            - Parser record storage grows dynamically rather than using the former fixed record-count cap.
+
+            Original project: https://github.com/eenest/nps-logview
+            Special thanks to Eugene Nesterenko for creating the original NPS Log Viewer project. This repository contains subsequent modifications and additions.
+
+            The ZIP includes the executable, GPL license, and a README with usage and attribution.
+          files: nps-logview-windows-x64.zip
+          overwrite_files: true
+          make_latest: true
