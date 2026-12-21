@@ -1,0 +1,23 @@
+NPS Log Viewer v0.23 - GitHub browser upload bundle
+
+This bundle contains only the files changed for 5,000-record batch loading.
+
+Upload these three files first:
+  src/nps_gui.c
+  src/parser.c
+  src/parser.h
+
+Then upload the documentation files at the repository root:
+  README.md
+  CHANGELOG.md
+  PERFORMANCE-AND-RELEASE-NOTES.txt
+
+Do not upload this ZIP itself into the repository. Extract it on your computer
+and upload the files into the matching folders using GitHub's Add file >
+Upload files page.
+
+Suggested commit message:
+  Add 5000-record batch loading for Windows
+
+The Windows EXE has not been built in this environment. After committing,
+check the repository's Actions tab for the Windows x64 build artifact.

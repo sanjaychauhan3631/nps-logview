@@ -1,0 +1,41 @@
+name: Windows x64 build
+
+on:
+  push:
+    branches:
+      - feature/5000-record-batches
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mingw-w64
+
+      - name: Build Windows x64 GUI
+        run: |
+          make clean
+          make windows
+
+      - name: Build CLI parser smoke test
+        run: |
+          make cli
+          ./nps-logview-cli logs/test-over-4096.xml
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: nps-logview-windows-x64
+          path: nps-logview.exe
+          if-no-files-found: error
