@@ -43,6 +43,8 @@
 #define IDC_FILTER_EDIT  1007
 #define IDC_FILTER_REJECTED 1008
 #define IDC_FILTER_CLEAR 1009
+#define IDC_LOAD_PREVIOUS 1010
+#define RECORD_BATCH_SIZE 5000
 #define IDM_FILE_EXPORT_CSV 4010
 #define IDM_FILE_EXPORT_TXT 4011
 #define IDM_FILE_EXPORT_HTML 4012
@@ -82,6 +84,7 @@ static HWND hWndFilterLabel = NULL;
 static HWND hWndFilterEdit = NULL;
 static HWND hWndFilterRejected = NULL;
 static HWND hWndFilterClear = NULL;
+static HWND hWndLoadPrevious = NULL;
 static HMENU g_h_columns_menu = NULL;
 static WNDPROC g_old_splitter_proc = NULL;
 static HFONT hFontMono = NULL;
@@ -104,6 +107,11 @@ static int g_visible_count = 0;
 static char g_load_time[32] = {0};
 static DWORD g_load_ms = 0;
 static DWORD g_load_file_size = 0;
+static long g_file_size_long = 0;
+static long g_oldest_offset = 0;
+static long g_data_start_offset = 0;
+static char g_csv_header_line[8192] = {0};
+static int g_has_csv_header = 0;
 #define SPLITTER_HIT_ZONE 6
 #define SPLITTER_H 4
 #define MIN_PANE_H 60
@@ -160,8 +168,8 @@ static void DoLayout(int width, int height)
     int list_y = 4 + FILTER_H;
     int min_pos = list_y + MIN_PANE_H;
     int max_pos = height - STATUS_H - MIN_PANE_H;
-    int edit_w = width - 360;
-    if (edit_w < 120) edit_w = 120;
+    int edit_w = width - 500;
+    if (edit_w < 100) edit_w = 100;
     if (max_pos < min_pos) max_pos = min_pos;
     if (g_splitter_pos < min_pos) g_splitter_pos = min_pos;
     if (g_splitter_pos > max_pos) g_splitter_pos = max_pos;
@@ -172,12 +180,13 @@ static void DoLayout(int width, int height)
     if (list_h < MIN_PANE_H) list_h = MIN_PANE_H;
     if (details_h < MIN_PANE_H) details_h = MIN_PANE_H;
 
-    HDWP hdwp = BeginDeferWindowPos(8);
+    HDWP hdwp = BeginDeferWindowPos(9);
     if (hdwp) {
-        hdwp = DeferWindowPos(hdwp, hWndFilterLabel, NULL, 8, 8, 70, 22, SWP_NOZORDER);
-        hdwp = DeferWindowPos(hdwp, hWndFilterEdit, NULL, 82, 6, edit_w, 24, SWP_NOZORDER);
-        hdwp = DeferWindowPos(hdwp, hWndFilterRejected, NULL, width - 270, 7, 150, 24, SWP_NOZORDER);
-        hdwp = DeferWindowPos(hdwp, hWndFilterClear, NULL, width - 110, 6, 96, 24, SWP_NOZORDER);
+        hdwp = DeferWindowPos(hdwp, hWndFilterLabel, NULL, 8, 8, 48, 22, SWP_NOZORDER);
+        hdwp = DeferWindowPos(hdwp, hWndFilterEdit, NULL, 58, 6, edit_w, 24, SWP_NOZORDER);
+        hdwp = DeferWindowPos(hdwp, hWndLoadPrevious, NULL, width - 390, 6, 126, 24, SWP_NOZORDER);
+        hdwp = DeferWindowPos(hdwp, hWndFilterRejected, NULL, width - 258, 7, 150, 24, SWP_NOZORDER);
+        hdwp = DeferWindowPos(hdwp, hWndFilterClear, NULL, width - 104, 6, 96, 24, SWP_NOZORDER);
         hdwp = DeferWindowPos(hdwp, hWndList, NULL, 4, list_y, width - 8, list_h, SWP_NOZORDER);
         hdwp = DeferWindowPos(hdwp, hWndSplitter, NULL, 4, g_splitter_pos, width - 8, SPLITTER_H, SWP_NOZORDER);
         hdwp = DeferWindowPos(hdwp, hWndDetails, NULL, 4, details_y, width - 8, details_h, SWP_NOZORDER);
@@ -837,22 +846,24 @@ static void UpdateStatusBar(void)
     char buf[256];
     const char* fname = g_current_file[0] ? g_current_file : "No file";
     const char* cap = g_logfile.truncated ? " | WARNING: record limit reached" : "";
+    const char* older = (g_current_file[0] && g_oldest_offset > g_data_start_offset)
+        ? " | older records available" : "";
     const char* slash = strrchr(fname, '\\');
     if (!slash) slash = strrchr(fname, '/');
     if (slash) fname = slash + 1;
 
     if (g_file_changed && g_current_file[0]) {
         snprintf(buf, sizeof(buf),
-                 "%s | visible %d of %d | loaded %s in %lums | size %lu KB | changed: yes%s",
+                 "%s | visible %d of %d loaded | loaded %s in %lums | size %lu KB | changed: yes%s%s",
                  fname, g_visible_count, g_logfile.count,
                  g_load_time[0] ? g_load_time : "-", (unsigned long)g_load_ms,
-                 (unsigned long)((g_load_file_size + 1023) / 1024), cap);
+                 (unsigned long)((g_load_file_size + 1023) / 1024), cap, older);
     } else if (g_current_file[0]) {
         snprintf(buf, sizeof(buf),
-                 "%s | visible %d of %d | loaded %s in %lums | size %lu KB | changed: no%s",
+                 "%s | visible %d of %d loaded | loaded %s in %lums | size %lu KB | changed: no%s%s",
                  fname, g_visible_count, g_logfile.count,
                  g_load_time[0] ? g_load_time : "-", (unsigned long)g_load_ms,
-                 (unsigned long)((g_load_file_size + 1023) / 1024), cap);
+                 (unsigned long)((g_load_file_size + 1023) / 1024), cap, older);
     } else {
         snprintf(buf, sizeof(buf), "Ready");
     }
@@ -1107,6 +1118,192 @@ static void BeginSplitterDrag(void)
     SetCapture(parent);
 }
 
+/* Find the beginning of the preceding batch by scanning line boundaries
+   backwards. Only the requested tail portion of the file is parsed. */
+static long FindBatchStart(FILE* fp, long end_offset, int line_limit)
+{
+    unsigned char buffer[65536];
+    long pos = end_offset;
+    int lines_needed = line_limit;
+    int ch;
+
+    if (!fp || end_offset <= 0 || line_limit <= 0) return 0;
+
+    /* Ignore a newline exactly at the exclusive end boundary. */
+    if (fseek(fp, end_offset - 1, SEEK_SET) != 0) return 0;
+    ch = fgetc(fp);
+    if (ch == '\n') pos--;
+
+    /* Scan backwards in blocks, avoiding one seek per byte on large logs. */
+    while (pos > 0) {
+        long chunk_start = pos > (long)sizeof(buffer)
+            ? pos - (long)sizeof(buffer) : 0;
+        size_t chunk_len = (size_t)(pos - chunk_start);
+
+        if (fseek(fp, chunk_start, SEEK_SET) != 0) return 0;
+        if (fread(buffer, 1, chunk_len, fp) != chunk_len) return 0;
+
+        for (long i = (long)chunk_len - 1; i >= 0; i--) {
+            if (buffer[i] == '\n') {
+                lines_needed--;
+                if (lines_needed <= 0) return chunk_start + i + 1;
+            }
+        }
+        pos = chunk_start;
+    }
+    return 0;
+}
+
+static void ReadCsvHeader(FILE* fp, long file_size)
+{
+    int ch;
+    size_t n = 0;
+    g_has_csv_header = 0;
+    g_data_start_offset = 0;
+    g_csv_header_line[0] = '\0';
+    if (!fp || fseek(fp, 0, SEEK_SET) != 0) return;
+
+    /* Skip a UTF-8 BOM if present. */
+    ch = fgetc(fp);
+    if (ch == 0xEF) {
+        int b2 = fgetc(fp), b3 = fgetc(fp);
+        if (!(b2 == 0xBB && b3 == 0xBF)) fseek(fp, 0, SEEK_SET);
+    } else {
+        fseek(fp, 0, SEEK_SET);
+    }
+
+    while (n + 1 < sizeof(g_csv_header_line) &&
+           (ch = fgetc(fp)) != EOF && ch != '\n') {
+        g_csv_header_line[n++] = (char)ch;
+    }
+    g_csv_header_line[n] = '\0';
+    while (n > 0 && (g_csv_header_line[n - 1] == '\r' ||
+                     g_csv_header_line[n - 1] == '\n'))
+        g_csv_header_line[--n] = '\0';
+
+    /* Match the parser's CSV header heuristic. A data-only CSV must not
+       accidentally lose its first row when a later batch is loaded. */
+    {
+        const char* p = g_csv_header_line;
+        NpsLogRecord first;
+        int looks_like_header = 0;
+        int has_nps_marker = 0;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (*p && *p != '<' && file_size > (long)n) {
+            memset(&first, 0, sizeof(first));
+            if (nps_parse_line(g_csv_header_line, &first) > 0) {
+                if (strcmp(first.fields[0], "NPAS") == 0 ||
+                    strcmp(first.fields[0], "NPS") == 0 ||
+                    strcmp(first.fields[0], "IAS") == 0)
+                    has_nps_marker = 1;
+                if (!has_nps_marker) {
+                    for (int i = 0; i < first.num_fields; i++) {
+                        const char* value = first.fields[i];
+                        if (strchr(value, '/') || strchr(value, ':') ||
+                            isdigit((unsigned char)value[0])) continue;
+                        looks_like_header++;
+                    }
+                }
+                if (looks_like_header > first.num_fields / 2 &&
+                    first.num_fields > 3) {
+                    g_has_csv_header = 1;
+                    {
+                        long header_end = ftell(fp);
+                        if (header_end > 0) g_data_start_offset = header_end;
+                    }
+                }
+            }
+        }
+    }
+}
+
+static void LoadPreviousBatch(HWND hwnd)
+{
+    HANDLE hFile;
+    int fd;
+    FILE* fp;
+    long batch_start;
+    NpsLogFile older = {0};
+    int old_count;
+    NpsParseProgressCb no_progress = NULL;
+
+    if (!g_current_file[0] || g_oldest_offset <= g_data_start_offset) return;
+
+    hFile = CreateFileA(g_current_file, GENERIC_READ,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        MessageBoxA(hwnd, "Could not reopen the log file.", "NPS Log Viewer",
+                    MB_OK | MB_ICONWARNING);
+        return;
+    }
+    fd = _open_osfhandle((intptr_t)hFile, _O_RDONLY | _O_BINARY);
+    if (fd < 0) {
+        CloseHandle(hFile);
+        return;
+    }
+    fp = _fdopen(fd, "rb");
+    if (!fp) {
+        _close(fd);
+        return;
+    }
+
+    batch_start = FindBatchStart(fp, g_oldest_offset, RECORD_BATCH_SIZE);
+    if (batch_start < g_data_start_offset) batch_start = g_data_start_offset;
+    if (batch_start >= g_oldest_offset) {
+        fclose(fp);
+        return;
+    }
+
+    SetStatusTextNow("Loading previous 5,000 records...");
+    nps_parse_stream_range(fp, batch_start, g_oldest_offset, g_file_size_long,
+                           (g_has_csv_header && batch_start > 0) ? g_csv_header_line : NULL,
+                           &older, no_progress, NULL);
+    fclose(fp);
+
+    if (older.count > 0) {
+        NpsLogRecord* records;
+        old_count = g_logfile.count;
+        records = (NpsLogRecord*)realloc(g_logfile.records,
+            (size_t)(old_count + older.count) * sizeof(NpsLogRecord));
+        if (!records) {
+            nps_logfile_free(&older);
+            MessageBoxA(hwnd, "Not enough memory to load another batch.",
+                        "NPS Log Viewer", MB_OK | MB_ICONWARNING);
+            return;
+        }
+        g_logfile.records = records;
+        memmove(g_logfile.records + older.count, g_logfile.records,
+                (size_t)old_count * sizeof(NpsLogRecord));
+        memcpy(g_logfile.records, older.records,
+               (size_t)older.count * sizeof(NpsLogRecord));
+        g_logfile.count = old_count + older.count;
+        g_logfile.capacity = g_logfile.count;
+        if (!g_logfile.has_header && older.has_header) {
+            g_logfile.has_header = older.has_header;
+            g_logfile.header_count = older.header_count;
+            memcpy(g_logfile.header, older.header, sizeof(g_logfile.header));
+        }
+        /* Transfer raw_line ownership to g_logfile. */
+        older.count = 0;
+        nps_logfile_free(&older);
+        g_oldest_offset = batch_start;
+        g_selected_rec_idx = -1;
+        g_details_red = 0;
+        if (hWndList) ListView_SetItemState(hWndList, -1, 0,
+                                            LVIS_SELECTED | LVIS_FOCUSED);
+        if (hWndDetails)
+            SetWindowTextA(hWndDetails, "Select a record to view decoded details.");
+        PopulateList();
+    } else {
+        nps_logfile_free(&older);
+        g_oldest_offset = batch_start;
+    }
+
+    EnableWindow(hWndLoadPrevious, g_oldest_offset > g_data_start_offset);
+    UpdateStatusBar();
+}
+
 static void LoadFile(const char* path)
 {
     HANDLE hFile;
@@ -1156,18 +1353,24 @@ static void LoadFile(const char* path)
         return;
     }
 
-    SetLoadProgressStatus("Reading file", 1, 5);
+    SetLoadProgressStatus("Locating latest records", 1, 5);
 
-    /* Store file info for monitoring */
+    /* Store file info for monitoring and batch navigation. */
     strncpy(g_current_file, path, sizeof(g_current_file) - 1);
     g_current_file[sizeof(g_current_file) - 1] = '\0';
     g_last_file_size = (DWORD)size;
     g_load_file_size = (DWORD)size;
+    g_file_size_long = (long)size;
     g_file_changed = 0;
 
     nps_logfile_free(&g_logfile);
     free(g_visible_records); g_visible_records = NULL; g_visible_capacity = 0; g_visible_count = 0;
-    nps_parse_stream(fp, (long)size, &g_logfile, OnLoadProgress, &progress);
+    ReadCsvHeader(fp, g_file_size_long);
+    g_oldest_offset = FindBatchStart(fp, g_file_size_long, RECORD_BATCH_SIZE);
+    if (g_oldest_offset < 0 || g_oldest_offset > g_file_size_long) g_oldest_offset = 0;
+    nps_parse_stream_range(fp, g_oldest_offset, g_file_size_long, g_file_size_long,
+                           (g_has_csv_header && g_oldest_offset > 0) ? g_csv_header_line : NULL,
+                           &g_logfile, OnLoadProgress, &progress);
     fclose(fp);
     SetStatusTextNow("Building view...");
     g_load_ms = GetTickCount() - start_tick;
@@ -1184,6 +1387,7 @@ static void LoadFile(const char* path)
     UpdateColumnMenu();
     SetListColumns();
     PopulateList();
+    EnableWindow(hWndLoadPrevious, g_oldest_offset > g_data_start_offset);
 
     /* Start/restart file watch timer */
     if (hWndStatus) {
@@ -1732,10 +1936,17 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 0, 0, 0, 0,
                 hwnd, (HMENU)IDC_FILTER_CLEAR, ((LPCREATESTRUCT)lParam)->hInstance, NULL);
 
+            hWndLoadPrevious = CreateWindowA("BUTTON", "Load Previous 5,000",
+                WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON | WS_TABSTOP | WS_CLIPSIBLINGS,
+                0, 0, 0, 0,
+                hwnd, (HMENU)IDC_LOAD_PREVIOUS, ((LPCREATESTRUCT)lParam)->hInstance, NULL);
+            EnableWindow(hWndLoadPrevious, FALSE);
+
             SendMessage(hWndFilterLabel, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
             SendMessage(hWndFilterEdit, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
             SendMessage(hWndFilterRejected, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
             SendMessage(hWndFilterClear, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
+            SendMessage(hWndLoadPrevious, WM_SETFONT, (WPARAM)GetStockObject(DEFAULT_GUI_FONT), TRUE);
 
             hFontMono = CreateFontA(14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                 DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
@@ -1983,6 +2194,10 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
                 SetWindowTextA(hWndFilterEdit, "");
                 SendMessage(hWndFilterRejected, BM_SETCHECK, BST_UNCHECKED, 0);
                 ApplyFilter();
+                return 0;
+            }
+            if (LOWORD(wParam) == IDC_LOAD_PREVIOUS && HIWORD(wParam) == BN_CLICKED) {
+                LoadPreviousBatch(hwnd);
                 return 0;
             }
             switch (LOWORD(wParam)) {

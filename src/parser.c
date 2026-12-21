@@ -18,6 +18,7 @@ typedef struct {
     size_t pos;
     size_t len;
     long bytes_read;
+    long end_offset;
 } NpsStreamReader;
 
 static char* trim(char* str)
@@ -483,6 +484,7 @@ int nps_parse_file(const char* text, NpsLogFile* logfile)
 static int stream_reader_getc(NpsStreamReader* reader, int* out_ch)
 {
     if (!reader || !reader->fp || !out_ch) return -1;
+    if (reader->bytes_read >= reader->end_offset) return 0;
 
     if (reader->pos >= reader->len) {
         reader->len = fread(reader->buf, 1, sizeof(reader->buf), reader->fp);
@@ -526,8 +528,10 @@ static int read_stream_line(NpsStreamReader* reader, char** buffer,
     return 1;
 }
 
-int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
-                     NpsParseProgressCb progress_cb, void* userdata)
+int nps_parse_stream_range(FILE* fp, long start_offset, long end_offset,
+                           long total_bytes, const char* csv_header_line,
+                           NpsLogFile* logfile, NpsParseProgressCb progress_cb,
+                           void* userdata)
 {
     char* buffer;
     size_t buffer_cap = 4096;
@@ -535,7 +539,9 @@ int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
     int line_count = 0;
     int is_xml = -1;
 
-    if (!logfile || !fp) return 0;
+    if (!logfile || !fp || start_offset < 0 || end_offset < start_offset ||
+        fseek(fp, start_offset, SEEK_SET) != 0) return 0;
+
     nps_logfile_init(logfile);
     buffer = (char*)malloc(buffer_cap);
     if (!buffer) return 0;
@@ -544,8 +550,26 @@ int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
         return 0;
     }
 
+    /* A batch beginning in the middle of a CSV file still needs its header. */
+    if (csv_header_line && *csv_header_line) {
+        NpsLogRecord header_rec;
+        memset(&header_rec, 0, sizeof(header_rec));
+        if (nps_parse_line(csv_header_line, &header_rec) > 0) {
+            logfile->has_header = 1;
+            logfile->header_count = header_rec.num_fields;
+            for (int i = 0; i < header_rec.num_fields && i < MAX_FIELDS; i++) {
+                strncpy(logfile->header[i], header_rec.fields[i], MAX_NAME_LEN - 1);
+                logfile->header[i][MAX_NAME_LEN - 1] = '\0';
+            }
+            line_count = 1;
+            is_xml = 0;
+        }
+    }
+
     memset(&reader, 0, sizeof(reader));
     reader.fp = fp;
+    reader.bytes_read = start_offset;
+    reader.end_offset = end_offset;
 
     while (1) {
         int read_result = read_stream_line(&reader, &buffer, &buffer_cap);
@@ -567,9 +591,15 @@ int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
     }
 
     free(buffer);
-    if (progress_cb) progress_cb(total_bytes > reader.bytes_read ? reader.bytes_read : total_bytes,
-                                 total_bytes, userdata);
+    if (progress_cb) progress_cb(reader.bytes_read, total_bytes, userdata);
     return logfile->count;
+}
+
+int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
+                     NpsParseProgressCb progress_cb, void* userdata)
+{
+    return nps_parse_stream_range(fp, 0, total_bytes, total_bytes, NULL,
+                                   logfile, progress_cb, userdata);
 }
 
 const char* nps_get_field(const NpsLogRecord* rec, int index)

@@ -62,6 +62,12 @@ int nps_parse_file(const char* text, NpsLogFile* logfile);
  */
 int nps_parse_stream(FILE* fp, long total_bytes, NpsLogFile* logfile,
                      NpsParseProgressCb progress_cb, void* userdata);
+/* Parse only the byte range [start_offset, end_offset). For CSV files,
+ * csv_header_line supplies the file header when the range does not start at 0. */
+int nps_parse_stream_range(FILE* fp, long start_offset, long end_offset,
+                           long total_bytes, const char* csv_header_line,
+                           NpsLogFile* logfile, NpsParseProgressCb progress_cb,
+                           void* userdata);
 
 /* Get field value safely */
 const char* nps_get_field(const NpsLogRecord* rec, int index);
