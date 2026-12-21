@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.23 - Batched Windows Log Loading
+
+- Windows now reads the newest 5,000 log lines first instead of parsing the entire file on open.
+- Added a Load Previous 5,000 button to load older records in batches without reparsing already-loaded records.
+- Search, filters, and exports continue to operate on the records currently loaded in the viewer.
+- Backward file scanning uses buffered blocks; XML and CSV batch parsing preserves field headers.
+- The Linux GUI and CLI continue to use the existing full-file stream parser.
+
 ## v0.22 - Cleanup Release
 
 - Improved INI saving so fallback settings paths create missing parent directories and long string settings are not capped at 255 bytes.

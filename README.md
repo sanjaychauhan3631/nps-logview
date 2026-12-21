@@ -387,15 +387,16 @@ Within a pair or exchange group, Access-Request records are displayed before rep
 
 Station/MAC filtering accepts common formats interchangeably for calling/called station IDs, including Windows style (`AA-BB-CC-DD-EE-FF`), standard colon style (`aa:bb:cc:dd:ee:ff`), and Cisco style (`aabb.ccdd.eeff`).
 
-### Limits
+### Limits and batch loading
 
-- GUI file loading rejects empty files, but reads non-empty files as a stream instead of allocating the whole file.
-- Up to 4,096 records are loaded per file. If a larger file contains more parseable records, the GUI status bar shows a record-limit warning.
+- The Windows GUI opens the newest 5,000 log lines first. Use **Load Previous 5,000** to add older records in batches.
+- Search, filters, and exports operate on records currently loaded in the viewer. They do not scan unloaded portions of the file.
+- Blank or malformed lines may mean a batch contains fewer than 5,000 parseable records.
+- The Linux GUI and CLI continue to parse the full file when opened.
 - Up to 64 fields are stored per record.
 - Each field value is capped at 512 characters.
 - Each XML field name is capped at 64 characters.
-- Stored raw record text is capped at 8,192 characters per record for memory safety.
-- Each physical input line is capped at 8 MiB while reading. If a line is longer, the parser keeps the capped prefix, discards the rest of that line, and continues with the next line.
+- Physical input lines are read using a dynamically growing buffer, subject to available memory.
 - Malformed, partial, binary, or otherwise garbage input should fail gracefully by loading only parseable records or no records; it should not crash the application.
 
 

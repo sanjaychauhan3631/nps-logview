@@ -1,0 +1,35 @@
+NPS Log Viewer: performance and distribution update
+
+Performance change:
+- The Windows results table now uses the ListView owner-data (virtual) mode.
+- The program keeps parsed records in memory and provides cell text on demand
+  as Windows paints visible rows, instead of inserting every cell into the
+  ListView during file loading.
+- This is intended to reduce the time spent displaying large log files.
+
+Parsing:
+- The existing stream parser reads files incrementally rather than first
+  allocating a second copy of the entire input file.
+- XML and text/CSV parsing behavior remains in the existing parser.
+
+Distribution:
+- A release workflow is included at .github/workflows/release-windows-x64.yml.
+- To publish a release, push a version tag such as v0.23:
+    git tag v0.23
+    git push origin v0.23
+- GitHub Actions builds the Windows x64 executable and attaches a ZIP to the
+  GitHub Release. Colleagues can download it from the Releases page.
+
+Validation note:
+- The source change has not yet been compiled with the Windows toolchain in
+  this environment. The GitHub Actions workflow will perform that build.
+
+Windows batch loading (v0.23):
+- Opening a log seeks backward to locate the newest 5,000 line records and parses
+  only that byte range.
+- The Windows viewer's Load Previous 5,000 button adds the next older batch.
+- Search, filters, and exports apply to the records loaded in the viewer.
+- The backward scan reads buffered blocks; CSV header metadata is retained when
+  parsing a range that starts after the header.
+- Linux GUI and CLI retain their existing full-file parsing behavior.
+- Windows compilation and GUI interaction should be verified by GitHub Actions.
