@@ -2,7 +2,11 @@
 
 A lightweight application for viewing and decoding Microsoft Network Policy Server (NPS) / Internet Authentication Service (IAS) log files.
 
-[Download v0.22](https://github.com/eenest/nps-logview/releases/tag/v0.22)
+[Download the latest Windows 64-bit build](https://github.com/sanjaychauhan3631/nps-logview/releases/tag/latest)
+
+## Project Origin and Attribution
+
+This repository is a modified continuation of the original NPS Log Viewer project by Eugene Nesterenko: [eenest/nps-logview](https://github.com/eenest/nps-logview). Special thanks to Eugene Nesterenko for creating the original project. This repository contains subsequent changes and additions, including the Windows GUI batch-loading work described below.
 
 ## Why This Exists
 
@@ -83,10 +87,10 @@ Choose the package for your system:
 
 | System | Package | How to Run |
 |--------|---------|------------|
-| Windows 64-bit | `nps-logview-v0.22-windows-x64.zip` | Unzip, then run `nps-logview.exe` |
-| Windows 32-bit | `nps-logview-v0.22-windows-x86.zip` | Unzip, then run `nps-logview-x86.exe` |
-| Linux x86_64 | `nps-logview-v0.22-linux-x86_64.tar.gz` | Extract, then run `./nps-logview` |
-| Source code | `nps-logview-v0.22-source.tar.gz` | Build from source using the commands below |
+| Windows 64-bit | [Latest Windows x64 ZIP](https://github.com/sanjaychauhan3631/nps-logview/releases/tag/latest) | Unzip, then run `nps-logview.exe` |
+| Windows 32-bit, Linux x86_64, source | See the [GitHub Releases](https://github.com/sanjaychauhan3631/nps-logview/releases) page for available versioned packages. | Follow the instructions included with each package. |
+
+The rolling **latest** download is rebuilt automatically from the main branch whenever changes are pushed. It currently provides the Windows 64-bit GUI package.
 
 Each binary package includes sanitized sample logs under `logs/`, so you can test the viewer immediately without using real NPS data.
 
